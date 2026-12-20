@@ -97,7 +97,7 @@ def gaussian_block_means(samples, M):
         size = base + (1 if i < rem else 0)
         idx = perm[start:start + size]
         groups.append(idx)
-        means[:, i] = samples[:, start:start + size].mean(axis=1)
+        means[:, i] = samples[:, idx].mean(axis=1)   # random groups (was consecutive samples)
         start += size
     return means, groups
 
