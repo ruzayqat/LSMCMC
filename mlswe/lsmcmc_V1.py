@@ -447,6 +447,10 @@ class Loc_SMCMC_MLSWE_Filter:
             self.forecast[idx, :] = (
                 mean_col[idx]
                 + lam_use * (self.forecast[idx, :] - mean_col[idx]))
+            # same map on the noise-free centres used by the analysis
+            self.forecast_det[idx, :] = (
+                mean_col[idx]
+                + lam_use * (self.forecast_det[idx, :] - mean_col[idx]))
 
         if self.infl_ssh is not None:
             self.infl_ssh[cycle] = self.infl_lambda['ssh']
@@ -464,6 +468,10 @@ class Loc_SMCMC_MLSWE_Filter:
         """
         Nf = len(models)
         blown = []
+        # Noise-free forecast Phi(Z^(j)): the centres of the transition
+        # density in the analysis (JAMES eq. 13); self.forecast keeps the
+        # noisy members.
+        self.forecast_det = self.forecast.copy()
 
         if self._use_mp and self._mp_pool is not None:
             # ---- Parallel path ----
@@ -475,6 +483,7 @@ class Loc_SMCMC_MLSWE_Filter:
                 if blew_up or not np.all(np.isfinite(state_flat_new)):
                     blown.append(j)
                     continue
+                self.forecast_det[:, j] = state_flat_new
                 if add_noise:
                     state_flat_new += np.random.normal(scale=self.sig_x_vec)
                 models[j].state_flat = state_flat_new
@@ -493,6 +502,7 @@ class Loc_SMCMC_MLSWE_Filter:
                         break
                 else:
                     flat = mdl.state_flat.copy()
+                    self.forecast_det[:, j] = flat
                     if add_noise:
                         flat += np.random.normal(scale=self.sig_x_vec)
                         mdl.state_flat = flat
@@ -503,11 +513,13 @@ class Loc_SMCMC_MLSWE_Filter:
             healthy = [j for j in range(Nf) if j not in blown]
             if healthy:
                 ens_mean = np.mean(self.forecast[:, healthy], axis=1)
+                det_mean = np.mean(self.forecast_det[:, healthy], axis=1)
                 for j in blown:
                     perturbed = ens_mean + np.random.normal(
                         scale=0.05 * self.sig_x_vec)
                     models[j].state_flat = perturbed
                     self.forecast[:, j] = perturbed
+                    self.forecast_det[:, j] = det_mean
             warnings.warn(f"Reset {len(blown)}/{Nf} blown-up ensemble members")
 
     # ------------------------------------------------------------------
@@ -748,8 +760,10 @@ class Loc_SMCMC_MLSWE_Filter:
                 mu = forecast_mean[loc_cells]
             else:
                 try:
+                    # target centred on the noise-free forecast
+                    # Phi(Z^(j)) (JAMES eq. 13); noise counted once
                     anal_ens_loc, mu = sample_posterior_mixture_sparse(
-                        self.forecast[loc_cells].T,
+                        self.forecast_det[loc_cells].T,
                         Ho,
                         sig_x_loc,
                         sig_y_vec,

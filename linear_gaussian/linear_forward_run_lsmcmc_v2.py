@@ -245,7 +245,9 @@ def run_lsmcmc_v2(data_file=None, outdir=None, seed=42,
         t_step = time.time()
 
         # Forecast (vectorised)
-        forecast = a_coeff * forecast + sigma_z * np.random.randn(d, Nf)
+        # noise-free forecast A m_j: centres of the transition density
+        forecast_det = a_coeff * forecast
+        forecast = forecast_det + sigma_z * np.random.randn(d, Nf)
         t_fcst = time.time() - t_step
 
         forecast_mean = np.mean(forecast, axis=1)
@@ -282,7 +284,10 @@ def run_lsmcmc_v2(data_file=None, outdir=None, seed=42,
             block_tasks.append((
                 b, halo_cells, gc_wts, interior_mask, interior_flat, halo_sorted,
                 obs_sel, obs_idx, y_k,
-                forecast[halo_cells].copy(),
+                # target centred on the noise-free forecast Phi(Z^(j))
+                # (JAMES eq. 16); noise counted once.  The noisy
+                # interior members still give the RTPS prior spread.
+                forecast_det[halo_cells].copy(),
                 forecast[interior_flat].copy(),
             ))
 

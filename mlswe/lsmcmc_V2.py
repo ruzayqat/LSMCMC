@@ -478,6 +478,10 @@ class Loc_SMCMC_MLSWE_Filter_V2:
             self.forecast[idx, :] = (
                 mean_col[idx]
                 + lam_use * (self.forecast[idx, :] - mean_col[idx]))
+            # same map on the noise-free centres used by the analysis
+            self.forecast_det[idx, :] = (
+                mean_col[idx]
+                + lam_use * (self.forecast_det[idx, :] - mean_col[idx]))
 
         if self.infl_ssh is not None:
             self.infl_ssh[cycle] = self.infl_lambda['ssh']
@@ -489,6 +493,10 @@ class Loc_SMCMC_MLSWE_Filter_V2:
         """Advance all ensemble members by *nsteps* timesteps."""
         Nf = len(models)
         blown = []
+        # Noise-free forecast Phi(Z^(j)): the centres of the transition
+        # density in the analysis (JAMES eq. 16); self.forecast keeps the
+        # noisy members.
+        self.forecast_det = self.forecast.copy()
 
         if self._use_mp and self._mp_pool is not None:
             args = [(mdl.state_flat.copy(), float(mdl.t), nsteps)
@@ -499,6 +507,7 @@ class Loc_SMCMC_MLSWE_Filter_V2:
                 if blew_up or not np.all(np.isfinite(state_flat_new)):
                     blown.append(j)
                     continue
+                self.forecast_det[:, j] = state_flat_new
                 if add_noise:
                     state_flat_new += np.random.normal(
                         scale=self.sig_x_vec)
@@ -517,6 +526,7 @@ class Loc_SMCMC_MLSWE_Filter_V2:
                         break
                 else:
                     flat = mdl.state_flat.copy()
+                    self.forecast_det[:, j] = flat
                     if add_noise:
                         flat += np.random.normal(scale=self.sig_x_vec)
                         mdl.state_flat = flat
@@ -526,11 +536,13 @@ class Loc_SMCMC_MLSWE_Filter_V2:
             healthy = [j for j in range(Nf) if j not in blown]
             if healthy:
                 ens_mean = np.mean(self.forecast[:, healthy], axis=1)
+                det_mean = np.mean(self.forecast_det[:, healthy], axis=1)
                 for j in blown:
                     perturbed = ens_mean + np.random.normal(
                         scale=0.05 * self.sig_x_vec)
                     models[j].state_flat = perturbed
                     self.forecast[:, j] = perturbed
+                    self.forecast_det[:, j] = det_mean
             warnings.warn(
                 f"Reset {len(blown)}/{Nf} blown-up ensemble members")
 
@@ -734,6 +746,9 @@ class Loc_SMCMC_MLSWE_Filter_V2:
 
         # Freeze the prior so all blocks see the same forecast
         fc_prior = self.forecast.copy()
+        # target centred on the noise-free forecast Phi(Z^(j))
+        # (JAMES eq. 16); noise counted once
+        fc_det = self.forecast_det
 
         # Per-block RNG seeds for thread safety
         master_rng = np.random.default_rng()
@@ -765,8 +780,9 @@ class Loc_SMCMC_MLSWE_Filter_V2:
             # Local observation values
             y_local = y_valid[nearby_idx][:d_y_loc]
 
-            # Forecast at halo / block cells
-            fc_halo  = fc_prior[halo_cells, :]      # (d_halo, Nf)
+            # Forecast at halo / block cells (noise-free centres;
+            # RTPS spread from the noisy members)
+            fc_halo  = fc_det[halo_cells, :]        # (d_halo, Nf)
             fc_block = fc_halo[block_in_halo, :]     # (d_block, Nf)
             prior_sprd = np.std(fc_prior[block_cells, :], axis=1)
 

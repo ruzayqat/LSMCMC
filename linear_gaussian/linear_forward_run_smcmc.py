@@ -60,8 +60,10 @@ def run_smcmc(data_file=None, outdir=None, seed=42, Na=1000, Nf=52):
         t_step = time.time()
 
         # Forecast
+        # noise-free forecast A m_j: centres of the transition density
+        forecast_det = a_coeff * forecast
         for j in range(Nf):
-            forecast[:, j] = a_coeff * forecast[:, j] + \
+            forecast[:, j] = forecast_det[:, j] + \
                              sigma_z * np.random.randn(d)
         t_fcst = time.time() - t_step
 
@@ -81,7 +83,9 @@ def run_smcmc(data_file=None, outdir=None, seed=42, Na=1000, Nf=52):
         H_full = build_H_loc_from_global(obs_idx, all_cells)
 
         # Exact posterior sampling — full state
-        m_list = forecast.T  # (Nf, d)
+        # target centred on the noise-free forecast Phi(Z^(j))
+        # (JAMES eq. 7); noise counted once
+        m_list = forecast_det.T  # (Nf, d)
         anal_samples, mu = sample_posterior_mixture_sparse(
             m_list, H_full, sigma_z, sigma_y, y_k,
             n_samples=Na,

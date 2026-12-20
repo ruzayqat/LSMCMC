@@ -106,8 +106,10 @@ def run_lsmcmc_v1(data_file=None, outdir=None, seed=42,
         t_step = time.time()
 
         # ---- Forecast all members ----
+        # noise-free forecast A m_j: centres of the transition density
+        forecast_det = a_coeff * forecast
         for j in range(Nf):
-            forecast[:, j] = a_coeff * forecast[:, j] + \
+            forecast[:, j] = forecast_det[:, j] + \
                              sigma_z * np.random.randn(d)
         t_fcst = time.time() - t_step
 
@@ -135,7 +137,9 @@ def run_lsmcmc_v1(data_file=None, outdir=None, seed=42,
 
         # ---- Exact posterior sampling ----
         # m_list: (Nf, d_local)  — forecast ensemble restricted to local cells
-        m_list = forecast[cells_flat].T   # (Nf, d_local)
+        # target centred on the noise-free forecast Phi(Z^(j))
+        # (JAMES eq. 13); noise counted once
+        m_list = forecast_det[cells_flat].T   # (Nf, d_local)
 
         # Per-obs y restricted to mapped obs
         # build_H_loc_from_global may drop obs not in cells — so
